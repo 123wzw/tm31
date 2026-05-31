@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>知识图谱可视化平台</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            color: #fff; min-height: 100vh;
+        }
+        .header {
+            background: rgba(0,0,0,0.3); padding: 12px 24px;
+            display: flex; justify-content: space-between; align-items: center;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        .header h1 {
+            font-size: 22px; font-weight: 600;
+            background: linear-gradient(90deg, #00d4ff, #7b2ff7);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+        }
+        .nav-tabs { display: flex; gap: 6px; }
+        .nav-tab {
+            padding: 7px 16px; background: rgba(255,255,255,0.08); border: none;
+            border-radius: 18px; color: #fff; cursor: pointer; font-size: 13px;
+            transition: all 0.3s ease;
+        }
+        .nav-tab:hover, .nav-tab.active { background: linear-gradient(90deg, #00d4ff, #7b2ff7); }
+        .container { display: flex; height: calc(100vh - 56px); }
+        .sidebar {
+            width: 340px; background: rgba(0,0,0,0.2); padding: 16px;
+            overflow-y: auto; border-right: 1px solid rgba(255,255,255,0.1);
+        }
+        .sidebar-section { margin-bottom: 20px; }
+        .sidebar-section h3 {
+            font-size: 13px; text-transform: uppercase; letter-spacing: 1px;
+            color: #00d4ff; margin-bottom: 12px; padding-bottom: 6px;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        .form-group { margin-bottom: 12px; }
+        .form-group label { display: block; margin-bottom: 4px; font-size: 12px; color: #aaa; }
+        .form-group input, .form-group textarea, .form-group select {
+            width: 100%; padding: 8px 10px; background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.1); border-radius: 6px;
+            color: #fff; font-size: 13px;
+        }
+        .form-group input:focus, .form-group textarea:focus {
+            outline: none; border-color: #00d4ff;
+        }
+        .btn {
+            width: 100%; padding: 10px; background: linear-gradient(90deg, #00d4ff, #7b2ff7);
+            border: none; border-radius: 6px; color: #fff; font-size: 13px;
+            font-weight: 600; cursor: pointer; transition: all 0.3s ease;
+        }
+        .btn:hover { transform: translateY(-1px); box-shadow: 0 4px 16px rgba(0,212,255,0.3); }
+        .btn-secondary { background: rgba(255,255,255,0.1); }
+        .btn-secondary:hover { background: rgba(255,255,255,0.2); box-shadow: none; }
+        .btn-danger { background: linear-gradient(90deg, #e74c3c, #c0392b); }
+        .btn-sm { width: auto; padding: 6px 14px; font-size: 12px; display: inline-block; }
+        .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .stat-card { background: rgba(255,255,255,0.05); padding: 12px; border-radius: 6px; text-align: center; }
+        .stat-value { font-size: 22px; font-weight: 700; color: #00d4ff; }
+        .stat-label { font-size: 10px; color: #888; text-transform: uppercase; }
+        .main-content { flex: 1; position: relative; overflow: hidden; }
+        .tab-content { display: none; height: 100%; }
+        .tab-content.active { display: flex; flex-direction: column; }
+        #graph-container { width: 100%; height: 100%; }
+        .chart-container { width: 100%; flex: 1; min-height: 0; }
+        .chart-row { display: flex; gap: 12px; flex: 1; min-height: 0; padding: 12px; }
+        .chart-panel {
+            flex: 1; background: rgba(0,0,0,0.2); border-radius: 8px;
+            border: 1px solid rgba(255,255,255,0.1); min-height: 0; overflow: hidden;
+        }
+        .chart-panel-header {
+            padding: 10px 14px; font-size: 13px; font-weight: 600; color: #00d4ff;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        .chart-panel-body { width: 100%; height: calc(100% - 40px); }
+        .tooltip {
+            position: absolute; background: rgba(0,0,0,0.9); padding: 10px 14px;
+            border-radius: 6px; font-size: 12px; pointer-events: none; opacity: 0;
+            z-index: 1000; max-width: 220px; border: 1px solid rgba(255,255,255,0.1);
+        }
+        .tooltip h4 { margin-bottom: 6px; color: #00d4ff; }
+        .legend {
+            position: absolute; bottom: 16px; right: 16px; background: rgba(0,0,0,0.8);
+            padding: 12px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.1);
+        }
+        .legend-item { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 11px; }
+        .legend-color { width: 10px; height: 10px; border-radius: 50%; }
+        .search-box {
+            position: absolute; top: 16px; right: 16px; display: flex; gap: 8px;
+        }
+        .search-box input {
+            padding: 8px 14px; background: rgba(0,0,0,0.8);
+            border: 1px solid rgba(255,255,255,0.2); border-radius: 20px;
+            color: #fff; width: 220px;
+        }
+        .search-box input:focus { outline: none; border-color: #00d4ff; }
+        .loading {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+            text-align: center;
+        }
+        .spinner {
+            width: 40px; height: 40px; border: 3px solid rgba(255,255,255,0.1);
+            border-top-color: #00d4ff; border-radius: 50%;
+            animation: spin 1s linear infinite; margin-bottom: 10px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .edit-panel {
+            position: absolute; top: 16px; left: 16px; background: rgba(0,0,0,0.9);
+            padding: 16px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1);
+            width: 280px; display: none; z-index: 100;
+        }
+        .edit-panel.visible { display: block; }
+        .edit-panel h4 { color: #00d4ff; margin-bottom: 10px; font-size: 13px; }
+        .audit-table { width: 100%; font-size: 11px; border-collapse: collapse; }
+        .audit-table th, .audit-table td {
+            padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,0.1); text-align: left;
+        }
+        .audit-table th { color: #00d4ff; font-weight: 600; }
+        .action-add { color: #2ecc71; }
+        .action-delete { color: #e74c3c; }
+        .action-update { color: #f39c12; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🕸️ 知识图谱可视化平台</h1>
+        <div class="nav-tabs">
+            <button class="nav-tab active" data-tab="graph">图谱可视化</button>
+            <button class="nav-tab" data-tab="analytics">时序分析</button>
+            <button class="nav-tab" data-tab="crawler">爬虫管理</button>
+            <button class="nav-tab" data-tab="cypher">Cypher查询</button>
+            <button class="nav-tab" data-tab="audit">审计日志</button>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="sidebar">
+            <div id="graph-panel" class="tab-content active">
+                <div class="sidebar-section">
+                    <h3>📊 图谱统计</h3>
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <div class="stat-value" id="node-count">0</div>
+                            <div class="stat-label">实体节点</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-value" id="edge-count">0</div>
+                            <div class="stat-label">关系边</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="sidebar-section">
+                    <h3>🔍 节点搜索</h3>
+                    <div class="form-group">
+                        <input type="text" id="node-search" placeholder="输入关键词搜索节点...">
+                    </div>
+                </div>
+                <div class="sidebar-section">
+                    <h3>✏️ 图谱编辑</h3>
+                    <button class="btn btn-sm" onclick="showAddNodePanel()" style="margin-bottom:8px">添加节点</button>
+                    <button class="btn btn-sm btn-secondary" onclick="showAddEdgePanel()" style="margin-bottom:8px">添加边</button>
+                    <button class="btn btn-sm btn-danger" id="delete-selected-btn" onclick="deleteSelected()" style="display:none">删除选中</button>
+                </div>
+                <div class="sidebar-section">
+                    <h3>⚙️ 图谱操作</h3>
+                    <button class="btn" onclick="loadGraphData()">刷新图谱</button>
+                    <br><br>
+                    <button class="btn btn-secondary" onclick="updateKnowledgeGraph()">更新知识图谱</button>
+                </div>
+            </div>
+
+            <div id="analytics-panel" class="tab-content">
+                <div class="sidebar-section">
+                    <h3>📈 趋势分析</h3>
+                    <div class="form-group">
+                        <label>时间粒度</label>
+                        <select id="trend-interval">
+                            <option value="day">按天</option>
+                            <option value="week">按周</option>
+                            <option value="month" selected>按月</option>
+                            <option value="year">按年</option>
+                        </select>
+                    </div>
+                    <button class="btn" onclick="loadTrendChart()">刷新趋势图</button>
+                </div>
+                <div class="sidebar-section">
+                    <h3>🔥 活跃度热力图</h3>
+                    <div class="form-group">
+                        <label>年份</label>
+                        <input type="number" id="heatmap-year" value="2026" min="2020" max="2030">
+                    </div>
+                    <button class="btn" onclick="loadHeatmap()">刷新热力图</button>
+                </div>
+                <div class="sidebar-section">
+                    <h3>🏷️ 标签共现</h3>
+                    <div class="form-group">
+                        <label>Top N 标签</label>
+                        <input type="number" id="sankey-topn" value="20" min="5" max="100">
+                    </div>
+                    <button class="btn" onclick="loadSankey()">刷新桑基图</button>
+                </div>
+                <div class="sidebar-section">
+                    <h3>📊 总览</h3>
+                    <div id="overview-stats"></div>
+                </div>
+            </div>
+
+            <div id="crawler-panel" class="tab-content">
+                <div class="sidebar-section">
+                    <h3>🕷️ 新建爬取任务</h3>
+                    <div class="form-group">
+                        <label>起始URL（逗号分隔）</label>
+                        <textarea id="start-urls" rows="3" placeholder="https://example.com/blog"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>允许域名</label>
+                        <input type="text" id="allowed-domains" placeholder="example.com">
+                    </div>
+                    <div class="form-group">
+                        <label><input type="checkbox" id="incremental" checked> 增量爬取</label>
+                    </div>
+                    <button class="btn" onclick="startCrawl()">开始爬取</button>
+                </div>
+                <div class="sidebar-section">
+                    <h3>📋 任务列表</h3>
+                    <div id="task-list"><div style="text-align:center;color:#888;">暂无任务</div></div>
+                </div>
+            </div>
+
+            <div id="cypher-panel" class="tab-content">
+                <div class="sidebar-section">
+                    <h3>💻 Cypher 查询</h3>
+                    <div class="form-group">
+                        <textarea id="cypher-query" rows="6" placeholder="MATCH (n)-[r]->(m) RETURN n, r, m LIMIT 100"></textarea>
+                    </div>
+                    <button class="btn" onclick="executeCypher()">执行查询</button>
+                </div>
+                <div class="sidebar-section">
+                    <h3>📝 查询结果</h3>
+                    <div id="cypher-results" style="max-height:300px;overflow-y:auto;font-size:12px;"></div>
+                </div>
+            </div>
+
+            <div id="audit-panel" class="tab-content">
+                <div class="sidebar-section">
+                    <h3>📜 审计日志筛选</h3>
+                    <div class="form-group">
+                        <label>操作类型</label>
+                        <select id="audit-action">
+                            <option value="">全部</option>
+                            <option value="ADD_NODE">添加节点</option>
+                            <option value="DELETE_NODE">删除节点</option>
+                            <option value="UPDATE_NODE">更新节点</option>
+                            <option value="ADD_EDGE">添加边</option>
+                            <option value="DELETE_EDGE">删除边</option>
+                        </select>
+                    </div>
+                    <button class="btn" onclick="loadAuditLogs()">查询日志</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="main-content">
+            <div id="tab-graph" class="tab-content active" style="position:relative">
+                <div class="search-box">
+                    <input type="text" id="quick-search" placeholder="快速搜索节点...">
+                </div>
+                <div id="graph-container"></div>
+                <div class="tooltip" id="tooltip"></div>
+                <div class="legend" id="legend"></div>
+                <div class="loading" id="loading" style="display:none">
+                    <div class="spinner"></div><div>加载中...</div>
+                </div>
+                <div class="edit-panel" id="edit-panel">
+                    <h4 id="edit-panel-title">添加节点</h4>
+                    <div id="edit-panel-content"></div>
+                </div>
+            </div>
+
+            <div id="tab-analytics" class="tab-content">
+                <div class="chart-row">
+                    <div class="chart-panel">
+                        <div class="chart-panel-header">📈 文章发布趋势</div>
+                        <div class="chart-panel-body" id="trend-chart"></div>
+                    </div>
+                </div>
+                <div class="chart-row">
+                    <div class="chart-panel">
+                        <div class="chart-panel-header">🔥 作者活跃度热力图</div>
+                        <div class="chart-panel-body" id="heatmap-chart"></div>
+                    </div>
+                    <div class="chart-panel">
+                        <div class="chart-panel-header">🏷️ 标签共现桑基图</div>
+                        <div class="chart-panel-body" id="sankey-chart"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-crawler" class="tab-content">
+                <div style="padding:20px;color:#888;text-align:center;">请使用左侧面板创建爬取任务</div>
+            </div>
+            <div id="tab-cypher" class="tab-content">
+                <div style="padding:20px;color:#888;text-align:center;">请使用左侧面板执行 Cypher 查询</div>
+            </div>
+            <div id="tab-audit" class="tab-content" style="overflow:auto;padding:20px">
+                <table class="audit-table" id="audit-table">
+                    <thead><tr><th>时间</th><th>操作</th><th>类型</th><th>目标</th><th>详情</th></tr></thead>
+                    <tbody id="audit-tbody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+<script>
+let graphData = { nodes: [], links: [] };
+let simulation, svg, g, linkGroup, nodeGroup, labelGroup;
+let selectedNode = null;
+let trendChart, heatmapChart, sankeyChart;
+
+const colorScale = d3.scaleOrdinal()
+    .domain([1,2,3,4,5,6,7,8,9,10])
+    .range(['#95a5a6','#3498db','#e74c3c','#2ecc71','#9b59b6','#f39c12','#1abc9c','#e67e22','#34495e','#9b59b6']);
+
+const typeLabels = {1:'文章',2:'人物',3:'标签',4:'技术',5:'框架',6:'编程语言',7:'组织',8:'地点',9:'产品',10:'外部链接',0:'未知'};
+
+document.querySelectorAll('.nav-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+        document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+        tab.classList.add('active');
+        const tabId = tab.dataset.tab;
+        document.getElementById(tabId + '-panel').classList.add('active');
+        document.getElementById('tab-' + tabId).classList.add('active');
+        if (tabId === 'analytics') {
+            setTimeout(() => {
+                initCharts();
+                loadAllAnalytics();
+            }, 100);
+        }
+    });
+});
+
+async function loadGraphData() {
+    showLoading(true);
+    try {
+        const [dataRes, statsRes] = await Promise.all([
+            fetch('/graph/data?limit=1000'),
+            fetch('/graph/statistics')
+        ]);
+        graphData = await dataRes.json();
+        const stats = await statsRes.json();
+        document.getElementById('node-count').textContent = stats.node_count;
+        document.getElementById('edge-count').textContent = stats.edge_count;
+        renderGraph(graphData);
+        renderLegend();
+    } catch (e) { console.error(e); }
+    showLoading(false);
+}
+
+function renderGraph(data) {
+    const container = document.getElementById('graph-container');
+    container.innerHTML = '';
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+
+    svg = d3.select('#graph-container').append('svg').attr('width', width).attr('height', height);
+    svg.append('defs').append('marker').attr('id','arrowhead')
+        .attr('viewBox','-0 -5 10 10').attr('refX',25).attr('refY',0)
+        .attr('orient','auto').attr('markerWidth',6).attr('markerHeight',6)
+        .append('path').attr('d','M 0,-5 L 10,0 L 0,5').attr('fill','rgba(255,255,255,0.3)');
+
+    g = svg.append('g');
+    svg.call(d3.zoom().scaleExtent([0.1,4]).on('zoom', e => g.attr('transform', e.transform)));
+
+    simulation = d3.forceSimulation(data.nodes)
+        .force('link', d3.forceLink(data.links).id(d => d.id).distance(100))
+        .force('charge', d3.forceManyBody().strength(-300))
+        .force('center', d3.forceCenter(width/2, height/2))
+        .force('collision', d3.forceCollide().radius(40));
+
+    linkGroup = g.append('g').selectAll('line').data(data.links).enter().append('line')
+        .attr('stroke','rgba(255,255,255,0.2)').attr('stroke-width',1.5).attr('marker-end','url(#arrowhead)');
+
+    nodeGroup = g.append('g').selectAll('circle').data(data.nodes).enter().append('circle')
+        .attr('r', d => Math.min(20, 8 + Math.sqrt(data.links.filter(l => l.source===d.id||l.target===d.id).length)*2))
+        .attr('fill', d => colorScale(d.group))
+        .attr('stroke','#fff').attr('stroke-width',2)
+        .call(d3.drag().on('start',dragstarted).on('drag',dragged).on('end',dragended))
+        .on('mouseover', showTooltip).on('mouseout', hideTooltip)
+        .on('click', (e, d) => selectNode(e, d))
+        .on('contextmenu', (e, d) => { e.preventDefault(); showNodeContextMenu(e, d); });
+
+    labelGroup = g.append('g').selectAll('text').data(data.nodes).enter().append('text')
+        .text(d => d.name.length>12?d.name.substring(0,12)+'...':d.name)
+        .attr('font-size',10).attr('fill','#fff').attr('text-anchor','middle')
+        .attr('dy', d => -12 - Math.sqrt(data.links.filter(l=>l.source===d.id||l.target===d.id).length)*2)
+        .style('pointer-events','none');
+
+    simulation.on('tick', () => {
+        linkGroup.attr('x1',d=>d.source.x).attr('y1',d=>d.source.y).attr('x2',d=>d.target.x).attr('y2',d=>d.target.y);
+        nodeGroup.attr('cx',d=>d.x).attr('cy',d=>d.y);
+        labelGroup.attr('x',d=>d.x).attr('y',d=>d.y);
+    });
+}
+
+function dragstarted(e,d) { if(!e.active)simulation.alphaTarget(0.3).restart(); d.fx=d.x; d.fy=d.y; }
+function dragged(e,d) { d.fx=e.x; d.fy=e.y; }
+function dragended(e,d) { if(!e.active)simulation.alphaTarget(0); d.fx=null; d.fy=null; }
+
+function showTooltip(e,d) {
+    const t = document.getElementById('tooltip');
+    t.innerHTML = `<h4>${d.name}</h4><div><strong>类型:</strong> ${typeLabels[d.group]||d.type}</div>`;
+    t.style.left = (e.pageX+15)+'px'; t.style.top = (e.pageY-10)+'px'; t.style.opacity = 1;
+}
+function hideTooltip() { document.getElementById('tooltip').style.opacity = 0; }
+
+function selectNode(e, d) {
+    selectedNode = d;
+    nodeGroup.attr('stroke', n => n===d ? '#f39c12' : '#fff').attr('stroke-width', n => n===d ? 4 : 2);
+    document.getElementById('delete-selected-btn').style.display = 'inline-block';
+}
+
+function showNodeContextMenu(e, d) {
+    selectedNode = d;
+    const panel = document.getElementById('edit-panel');
+    document.getElementById('edit-panel-title').textContent = `编辑: ${d.name}`;
+    document.getElementById('edit-panel-content').innerHTML = `
+        <div class="form-group"><label>名称</label><input type="text" id="edit-node-name" value="${d.name}"></div>
+        <div class="form-group"><label>类型</label><input type="text" id="edit-node-type" value="${d.type}" readonly></div>
+        <button class="btn btn-sm" onclick="updateSelectedNode()">保存修改</button>
+        <button class="btn btn-sm btn-danger" onclick="deleteSelected()" style="margin-top:6px">删除节点</button>
+        <button class="btn btn-sm btn-secondary" onclick="hideEditPanel()" style="margin-top:6px">取消</button>
+    `;
+    panel.style.left = e.pageX + 'px'; panel.style.top = e.pageY + 'px';
+    panel.classList.add('visible');
+}
+
+function hideEditPanel() { document.getElementById('edit-panel').classList.remove('visible'); }
+
+async function updateSelectedNode() {
+    if (!selectedNode) return;
+    const newName = document.getElementById('edit-node-name').value;
+    try {
+        await fetch(`/graph/edit/nodes/${encodeURIComponent(selectedNode.name)}`, {
+            method: 'PUT',
+            headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({ properties: { name: newName } })
+        });
+        hideEditPanel();
+        loadGraphData();
+    } catch(e) { alert('更新失败: ' + e); }
+}
+
+async function deleteSelected() {
+    if (!selectedNode) return;
+    if (!confirm(`确认删除节点 "${selectedNode.name}"?`)) return;
+    try {
+        await fetch(`/graph/edit/nodes/${encodeURIComponent(selectedNode.name)}`, { method:'DELETE' });
+        selectedNode = null;
+        document.getElementById('delete-selected-btn').style.display = 'none';
+        loadGraphData();
+    } catch(e) { alert('删除失败: ' + e); }
+}
+
+function showAddNodePanel() {
+    const panel = document.getElementById('edit-panel');
+    document.getElementById('edit-panel-title').textContent = '添加节点';
+    document.getElementById('edit-panel-content').innerHTML = `
+        <div class="form-group"><label>名称</label><input type="text" id="add-node-name" placeholder="节点名称"></div>
+        <div class="form-group"><label>标签</label>
+            <select id="add-node-label">
+                <option value="Article">文章</option><option value="Person">人物</option>
+                <option value="Technology">技术</option><option value="Framework">框架</option>
+                <option value="Language">编程语言</option><option value="Tag">标签</option>
+                <option value="Organization">组织</option><option value="Entity">实体</option>
+            </select>
+        </div>
+        <button class="btn btn-sm" onclick="addNode()">添加</button>
+        <button class="btn btn-sm btn-secondary" onclick="hideEditPanel()" style="margin-left:4px">取消</button>
+    `;
+    panel.style.left = '60px'; panel.style.top = '60px';
+    panel.classList.add('visible');
+}
+
+function showAddEdgePanel() {
+    const panel = document.getElementById('edit-panel');
+    document.getElementById('edit-panel-title').textContent = '添加边';
+    document.getElementById('edit-panel-content').innerHTML = `
+        <div class="form-group"><label>源节点</label><input type="text" id="add-edge-src" placeholder="源节点名称"></div>
+        <div class="form-group"><label>目标节点</label><input type="text" id="add-edge-tgt" placeholder="目标节点名称"></div>
+        <div class="form-group"><label>关系</label><input type="text" id="add-edge-rel" placeholder="如: 撰写, 提及"></div>
+        <button class="btn btn-sm" onclick="addEdge()">添加</button>
+        <button class="btn btn-sm btn-secondary" onclick="hideEditPanel()" style="margin-left:4px">取消</button>
+    `;
+    panel.style.left = '60px'; panel.style.top = '60px';
+    panel.classList.add('visible');
+}
+
+async function addNode() {
+    const name = document.getElementById('add-node-name').value.trim();
+    const label = document.getElementById('add-node-label').value;
+    if (!name) { alert('请输入节点名称'); return; }
+    try {
+        await fetch('/graph/edit/nodes', {
+            method: 'POST', headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({ name, label, properties: { type: label } })
+        });
+        hideEditPanel(); loadGraphData();
+    } catch(e) { alert('添加失败: ' + e); }
+}
+
+async function addEdge() {
+    const src = document.getElementById('add-edge-src').value.trim();
+    const tgt = document.getElementById('add-edge-tgt').value.trim();
+    const rel = document.getElementById('add-edge-rel').value.trim();
+    if (!src||!tgt||!rel) { alert('请填写完整'); return; }
+    try {
+        await fetch('/graph/edit/edges', {
+            method: 'POST', headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({ source_name: src, target_name: tgt, relation: rel })
+        });
+        hideEditPanel(); loadGraphData();
+    } catch(e) { alert('添加失败: ' + e); }
+}
+
+function renderLegend() {
+    const l = document.getElementById('legend');
+    l.innerHTML = '<h4 style="margin-bottom:8px;font-size:11px">节点类型</h4>';
+    Object.entries(typeLabels).forEach(([g,lb]) => {
+        if(g!=='0') l.innerHTML += `<div class="legend-item"><div class="legend-color" style="background:${colorScale(+g)}"></div><span>${lb}</span></div>`;
+    });
+}
+
+function showLoading(s) { document.getElementById('loading').style.display = s?'block':'none'; }
+
+// === Analytics Charts ===
+function initCharts() {
+    const trendEl = document.getElementById('trend-chart');
+    const heatEl = document.getElementById('heatmap-chart');
+    const sankeyEl = document.getElementById('sankey-chart');
+    if (trendEl && !trendChart) trendChart = echarts.init(trendEl, 'dark');
+    if (heatEl && !heatmapChart) heatmapChart = echarts.init(heatEl, 'dark');
+    if (sankeyEl && !sankeyChart) sankeyChart = echarts.init(sankeyEl, 'dark');
+}
+
+async function loadAllAnalytics() {
+    await Promise.all([loadTrendChart(), loadHeatmap(), loadSankey(), loadOverview()]);
+}
+
+async function loadTrendChart() {
+    initCharts();
+    const interval = document.getElementById('trend-interval').value;
+    try {
+        const res = await fetch(`/analytics/trend?interval=${interval}`);
+        const { data } = await res.json();
+        trendChart.setOption({
+            backgroundColor: 'transparent',
+            tooltip: { trigger: 'axis' },
+            xAxis: { type: 'category', data: data.map(d=>d.period), axisLabel: {color:'#aaa'} },
+            yAxis: { type: 'value', axisLabel: {color:'#aaa'} },
+            series: [
+                { name:'文章数', type:'line', data: data.map(d=>d.count), smooth:true,
+                  lineStyle:{color:'#00d4ff'}, itemStyle:{color:'#00d4ff'},
+                  areaStyle:{color:{type:'linear',x:0,y:0,x2:0,y2:1,
+                    colorStops:[{offset:0,color:'rgba(0,212,255,0.3)'},{offset:1,color:'rgba(0,212,255,0)'}]} } },
+                { name:'作者数', type:'bar', data: data.map(d=>d.author_count),
+                  itemStyle:{color:'rgba(123,47,247,0.6)'} }
+            ]
+        });
+    } catch(e) { console.error(e); }
+}
+
+async function loadHeatmap() {
+    initCharts();
+    const year = document.getElementById('heatmap-year').value;
+    try {
+        const res = await fetch(`/analytics/author-heatmap?year=${year}`);
+        const data = await res.json();
+        const hours = data.months;
+        const days = data.authors.slice(0, 15);
+        const filteredData = data.data.filter(d => d[0] < 15);
+        heatmapChart.setOption({
+            backgroundColor: 'transparent',
+            tooltip: { formatter: p => `${days[p.data[0]]} / ${hours[p.data[1]]}<br/>文章数: ${p.data[2]}` },
+            grid: { left: 120, top: 10, bottom: 40, right: 20 },
+            xAxis: { type: 'category', data: hours, axisLabel: {color:'#aaa',fontSize:10}, splitArea:{show:true} },
+            yAxis: { type: 'category', data: days, axisLabel: {color:'#aaa',fontSize:10}, splitArea:{show:true} },
+            visualMap: { min:0, max:data.max_count, calculable:true, orient:'horizontal',
+                left:'center', bottom:0, inRange:{color:['#1a1a2e','#00d4ff','#7b2ff7']}, textStyle:{color:'#aaa'} },
+            series: [{ type:'heatmap', data: filteredData, label:{show:false},
+                emphasis:{itemStyle:{shadowBlur:10,shadowColor:'rgba(0,0,0,0.5)'}} }]
+        });
+    } catch(e) { console.error(e); }
+}
+
+async function loadSankey() {
+    initCharts();
+    const topN = document.getElementById('sankey-topn').value;
+    try {
+        const res = await fetch(`/analytics/tag-sankey?top_n=${topN}`);
+        const data = await res.json();
+        const sankeyData = {
+            nodes: data.nodes.map(n => ({ name: n.name })),
+            links: data.links.map(l => ({ source: l.sourceName, target: l.targetName, value: l.value }))
+        };
+        sankeyChart.setOption({
+            backgroundColor: 'transparent',
+            tooltip: { trigger: 'item' },
+            series: [{
+                type: 'sankey', data: sankeyData.nodes, links: sankeyData.links,
+                emphasis: { focus: 'adjacency' },
+                lineStyle: { color: 'gradient', curveness: 0.5 },
+                itemStyle: { borderWidth: 0 },
+                label: { color: '#fff', fontSize: 11 }
+            }]
+        });
+    } catch(e) { console.error(e); }
+}
+
+async function loadOverview() {
+    try {
+        const res = await fetch('/analytics/overview');
+        const data = await res.json();
+        document.getElementById('overview-stats').innerHTML = `
+            <div class="stat-card" style="margin-bottom:8px">
+                <div class="stat-value">${data.total_articles}</div><div class="stat-label">总文章数</div>
+            </div>
+            <div style="font-size:12px;color:#aaa;margin-bottom:4px">最早: ${data.earliest_article||'-'}</div>
+            <div style="font-size:12px;color:#aaa;margin-bottom:8px">最新: ${data.latest_article||'-'}</div>
+            <div style="font-size:12px;color:#aaa;margin-bottom:4px">Top 作者:</div>
+            ${data.top_authors.slice(0,5).map(a=>`<div style="font-size:11px;color:#ccc">${a.author}: ${a.count}篇</div>`).join('')}
+        `;
+    } catch(e) { console.error(e); }
+}
+
+async function loadAuditLogs() {
+    const action = document.getElementById('audit-action').value;
+    try {
+        const res = await fetch(`/graph/edit/audit-logs?${action?'action='+action:''}&size=50`);
+        const { logs } = await res.json();
+        const tbody = document.getElementById('audit-tbody');
+        tbody.innerHTML = logs.map(l => {
+            const cls = l.action.startsWith('ADD')?'action-add':l.action.startsWith('DELETE')?'action-delete':'action-update';
+            return `<tr>
+                <td style="font-size:10px">${l.timestamp?.substring(0,19)||'-'}</td>
+                <td class="${cls}">${l.action}</td>
+                <td>${l.target_type}</td>
+                <td>${l.target_name}</td>
+                <td style="font-size:10px;max-width:200px;overflow:hidden;text-overflow:ellipsis">${JSON.stringify(l.details||{}).substring(0,80)}</td>
+            </tr>`;
+        }).join('');
+    } catch(e) { console.error(e); }
+}
+
+// === Crawler & Cypher ===
+async function startCrawl() {
+    const urls = document.getElementById('start-urls').value.split(',').map(u=>u.trim()).filter(u=>u);
+    const domains = document.getElementById('allowed-domains').value.split(',').map(d=>d.trim()).filter(d=>d);
+    if(!urls.length){alert('请输入URL');return;}
+    try {
+        const res = await fetch('/crawler/tasks',{
+            method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({start_urls:urls,allowed_domains:domains.length?domains:null,incremental:document.getElementById('incremental').checked})
+        });
+        const task = await res.json(); alert('任务已创建: '+task.task_id);
+    } catch(e) { alert('失败'); }
+}
+
+async function executeCypher() {
+    const q = document.getElementById('cypher-query').value.trim();
+    if(!q){alert('请输入查询');return;}
+    try {
+        const res = await fetch('/graph/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q})});
+        const data = await res.json();
+        document.getElementById('cypher-results').innerHTML = '<pre>'+JSON.stringify(data.results,null,2)+'</pre>';
+    } catch(e) { alert('查询失败'); }
+}
+
+async function updateKnowledgeGraph() {
+    try {
+        const res = await fetch('/graph/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({limit:100})});
+        const data = await res.json();
+        alert('更新完成! 处理:'+data.articles_processed+'篇'); loadGraphData();
+    } catch(e) { alert('失败'); }
+}
+
+let searchTimeout;
+document.getElementById('quick-search').addEventListener('input', e => {
+    clearTimeout(searchTimeout);
+    searchTimeout = setTimeout(async () => {
+        const kw = e.target.value.trim();
+        if(kw){try{const r=await fetch(`/graph/search?keyword=${encodeURIComponent(kw)}&limit=20`);const d=await r.json();highlightNodes(d.nodes.map(n=>n.name));}catch(e){}}
+        else{if(nodeGroup)nodeGroup.style('opacity',1);if(linkGroup)linkGroup.style('opacity',0.2);}
+    },300);
+});
+
+function highlightNodes(names) {
+    if(!nodeGroup||!linkGroup)return;
+    nodeGroup.style('opacity',d=>names.includes(d.name)?1:0.1);
+    linkGroup.style('opacity',d=>names.includes(d.source.name||d.source)||names.includes(d.target.name||d.target)?0.5:0.05);
+}
+
+loadGraphData();
+window.addEventListener('resize',()=>{if(graphData.nodes.length>0)renderGraph(graphData);});
+</script>
+</body>
+</html>
